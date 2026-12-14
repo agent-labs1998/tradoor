@@ -315,7 +315,7 @@ export class Series {
       // The stored files and the bars since them are fetched together: the
       // manifest already says where the newest file ends.
       const newest = this.partitions.length > 0 ? this.partitions[this.partitions.length - 1]!.lastOpen : 0;
-      const [, tail] = await Promise.all([this.loadPartitions(bars), this.tailFrom(intervalEnd(this.interval, newest))]);
+      const [, tail] = await Promise.all([this.loadPartitions(bars), this.tailFrom(intervalEnd(this.interval, newest)).catch(() => emptyCols())]);
       const held = this.cols.time;
       const from = held.length > 0 ? intervalEnd(this.interval, held[held.length - 1]!) : 0;
       this.cols = joinCols(this.cols, sliceCols(tail, lowerBound(tail.time, from)));
@@ -441,7 +441,7 @@ export class Series {
     const times = this.cols.time;
     if (times.length === 0) return;
     const from = intervalEnd(this.interval, times[times.length - 1]!);
-    const tail = await this.tailFrom(from);
+    const tail = await this.tailFrom(from).catch(() => emptyCols());
     this.cols = joinCols(this.cols, sliceCols(tail, lowerBound(tail.time, from)));
   }
 
