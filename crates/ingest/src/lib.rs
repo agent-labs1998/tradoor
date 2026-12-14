@@ -393,8 +393,13 @@ impl Ingest {
         };
         while cursor < to {
             let end = (cursor + window).min(to);
-            if let Some(bars) = self.rest(market, probe, cursor, end, stats).await? {
-                return Ok(bars.open_time.first().map(|&t| Interval::D1.align(t).max(from)));
+            match self.rest(market, probe, cursor, end, stats).await {
+                Ok(Some(bars)) => return Ok(bars.open_time.first().map(|&t| Interval::D1.align(t).max(from))),
+                Ok(None) => {}
+                Err(e) => {
+                    tracing::warn!(%market, error = %e, "listing probe failed; using the requested start");
+                    return Ok(Some(from));
+                }
             }
             cursor = end;
         }
