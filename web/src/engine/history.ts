@@ -312,13 +312,22 @@ export class Series {
 
   private async fill(bars: number): Promise<void> {
     if (this.cols.time.length === 0 && this.source === 'archive') {
-      // The stored files and the bars since them are fetched together: the
-      // manifest already says where the newest file ends.
+      // The stored files first, so the chart draws at once; the bars since the
+      // newest file come from the exchange behind it, added when they arrive
+      // (the exchange may be slow, or unreachable from this network).
       const newest = this.partitions.length > 0 ? this.partitions[this.partitions.length - 1]!.lastOpen : 0;
-      const [, tail] = await Promise.all([this.loadPartitions(bars), this.tailFrom(intervalEnd(this.interval, newest)).catch(() => emptyCols())]);
-      const held = this.cols.time;
-      const from = held.length > 0 ? intervalEnd(this.interval, held[held.length - 1]!) : 0;
-      this.cols = joinCols(this.cols, sliceCols(tail, lowerBound(tail.time, from)));
+      await this.loadPartitions(bars);
+      void this.tailFrom(intervalEnd(this.interval, newest))
+        .then((tail) => {
+          const held = this.cols.time;
+          const from = held.length > 0 ? intervalEnd(this.interval, held[held.length - 1]!) : 0;
+          const add = sliceCols(tail, lowerBound(tail.time, from));
+          if (add.time.length > 0) {
+            this.cols = joinCols(this.cols, add);
+            this.emit();
+          }
+        })
+        .catch(() => undefined);
     }
     while (this.cols.time.length < bars && !this.exhausted) {
       if ((await this.olderChunk(bars - this.cols.time.length)) === 0) this.exhausted = true;
