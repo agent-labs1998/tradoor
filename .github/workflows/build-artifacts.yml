@@ -1,0 +1,64 @@
+name: Build tradoor artifacts
+
+on:
+  push:
+    branches: ["cloud-build"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  WASM_BINDGEN: "0.2.128"
+  BINARYEN: version_132
+
+jobs:
+  build:
+    name: Build dist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.95"
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: "2.9.8"
+
+      - name: Install wasm-bindgen and wasm-opt
+        run: |
+          curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WASM_BINDGEN}/wasm-bindgen-${WASM_BINDGEN}-x86_64-unknown-linux-musl.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin --strip-components=1 "wasm-bindgen-${WASM_BINDGEN}-x86_64-unknown-linux-musl/wasm-bindgen"
+          curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN}/binaryen-${BINARYEN}-x86_64-linux.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin --strip-components=2 "binaryen-${BINARYEN}/bin/wasm-opt"
+
+      - name: Build Rust binaries
+        run: cargo build --release --locked -p tradoor-server -p tradoor-recorder -p tradoor-backfill
+
+      - name: Build WASM engines
+        run: ./scripts/build-wasm.sh
+
+      - name: Web dependencies
+        working-directory: web
+        run: deno install
+
+      - name: Web build
+        working-directory: web
+        run: deno task build
+
+      - name: Package
+        run: |
+          mkdir -p out/web
+          cp target/release/tradoor-server target/release/tradoor-recorder target/release/tradoor-backfill out/
+          cp -r web/dist/. out/web/
+          tar -czf tradoor-dist.tar.gz -C out .
+          ls -lh tradoor-dist.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tradoor-dist
+          path: tradoor-dist.tar.gz
+          retention-days: 7
